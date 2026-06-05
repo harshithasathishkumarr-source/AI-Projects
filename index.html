@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AURA // AI Sign Language Analyzer & Synthesizer</title>
+  <meta name="description" content="A state-of-the-art Web AI sign language analyzer that translates hand gestures in real-time, displays text, and synthesizes speech.">
+  
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Outfit:wght@300;400;500;700&display=swap" rel="stylesheet">
+  
+  <!-- MediaPipe Scripts via CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+  
+  <link rel="stylesheet" href="./src/style.css">
+</head>
+<body>
+  <!-- Cyber Scanline Overlay -->
+  <div class="cyber-scanlines"></div>
+
+  <div class="app-container">
+    <!-- Header -->
+    <header class="app-header">
+      <div class="header-logo">
+        <span class="logo-accent">//</span>
+        <h1>AURA</h1>
+        <span class="logo-sub">SIGN SYNTHESIZER v1.0</span>
+      </div>
+      <p class="header-desc">Neural-symbolic real-time sign recognition, visual HUD rendering, and immediate text-to-speech translation.</p>
+    </header>
+
+    <!-- Dashboard Grid -->
+    <div class="dashboard-grid">
+      
+      <!-- Column Left: Webcam & Live View -->
+      <section class="dashboard-card webcam-section" id="webcam-card">
+        <div class="card-header">
+          <div class="header-indicator">
+            <span class="status-dot pulsing" id="camera-status-dot"></span>
+            <h3>LIVE STREAM CAPTURE</h3>
+          </div>
+          <div class="header-badge" id="fps-badge">00 FPS</div>
+        </div>
+        
+        <div class="webcam-viewport">
+          <video id="webcam" autoplay playsinline muted></video>
+          <canvas id="skeleton-canvas"></canvas>
+          
+          <!-- Loading & Calibration Overlay -->
+          <div class="viewport-overlay" id="loading-overlay">
+            <div class="spinner"></div>
+            <p>INITIALIZING AI MODELS...</p>
+          </div>
+
+          <!-- Circular Training Overlay -->
+          <div class="training-hud-overlay" id="training-timer-overlay" style="display: none;">
+            <div class="countdown-circle">
+              <svg>
+                <circle cx="50" cy="50" r="45"></circle>
+                <circle cx="50" cy="50" r="45" id="countdown-progress-bar"></circle>
+              </svg>
+              <div class="countdown-text" id="countdown-value">3</div>
+            </div>
+            <p id="training-prompt-text">HOLD SIGN STEADY</p>
+          </div>
+        </div>
+
+        <div class="viewport-footer">
+          <div class="control-group">
+            <label for="camera-select">CAMERA INPUT</label>
+            <select id="camera-select" class="cyber-select">
+              <option value="">Detecting cameras...</option>
+            </select>
+          </div>
+          <div class="telemetry-grid">
+            <div class="telemetry-item">
+              <span class="telemetry-label">HAND TRACKED</span>
+              <span class="telemetry-val text-neon" id="telemetry-hand">NONE</span>
+            </div>
+            <div class="telemetry-item">
+              <span class="telemetry-label">HANDEDNESS</span>
+              <span class="telemetry-val" id="telemetry-handedness">-</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Column Right: HUD Display, Controls & Library -->
+      <div class="right-column-stack">
+        
+        <!-- Analyzer Output Card -->
+        <section class="dashboard-card analyzer-card">
+          <div class="card-header">
+            <h3>TRANSLATION ENGINE HUD</h3>
+            <span class="hud-status" id="tts-active-indicator">SYSTEM READY</span>
+          </div>
+          <div class="analyzer-output-container">
+            <div class="output-text-wrapper">
+              <span class="output-label">DETECTED SIGN</span>
+              <div class="output-display-text" id="detected-sign-text">WAITING...</div>
+            </div>
+            
+            <div class="audio-feedback-pulse" id="audio-pulse-ring">
+              <div class="pulse-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                  <path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                </svg>
+              </div>
+            </div>
+          </div>
+
+          <div class="stability-gauge-container">
+            <div class="stability-label-row">
+              <span>RECOGNITION STABILITY</span>
+              <span id="stability-percentage">0%</span>
+            </div>
+            <div class="stability-track">
+              <div class="stability-fill" id="stability-bar" style="width: 0%"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TTS Speech Engine Controls -->
+        <section class="dashboard-card voice-card">
+          <div class="card-header">
+            <h3>TTS AUDIO SYNTHESIZER</h3>
+            <button class="cyber-button icon-only" id="mute-btn" title="Toggle Sound">
+              <svg class="mute-icon-unmuted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+              </svg>
+              <svg class="mute-icon-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:none;">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                <line x1="23" y1="9" x2="17" y2="15"></line>
+                <line x1="17" y1="9" x2="23" y2="15"></line>
+              </svg>
+            </button>
+          </div>
+          <div class="voice-controls-grid">
+            <div class="control-group full-width">
+              <label for="voice-select">SYNTHESIZER VOICE</label>
+              <select id="voice-select" class="cyber-select">
+                <!-- Loaded dynamically -->
+              </select>
+            </div>
+            <div class="control-group">
+              <label for="pitch-slider">PITCH (<span id="pitch-val">1.0</span>)</label>
+              <input type="range" id="pitch-slider" min="0.5" max="2.0" step="0.1" value="1.0" class="cyber-slider">
+            </div>
+            <div class="control-group">
+              <label for="rate-slider">RATE (<span id="rate-val">1.0</span>)</label>
+              <input type="range" id="rate-slider" min="0.5" max="2.0" step="0.1" value="1.0" class="cyber-slider">
+            </div>
+          </div>
+        </section>
+
+        <!-- Library & Custom Training Interface -->
+        <section class="dashboard-card library-card">
+          <div class="card-tabs">
+            <button class="tab-btn active" data-tab="tab-library">SIGN LIBRARY</button>
+            <button class="tab-btn" data-tab="tab-trainer">ADD CUSTOM SIGN</button>
+          </div>
+
+          <!-- Tab: Sign Library List -->
+          <div class="tab-content active" id="tab-library">
+            <div class="library-actions">
+              <span class="library-count" id="library-count-text">0 SIGNS REGISTERED</span>
+              <button class="cyber-button danger small" id="reset-library-btn">RESET DEFAULTS</button>
+            </div>
+            <div class="library-list-container">
+              <ul class="library-list" id="library-list">
+                <!-- Dynamically populated -->
+              </ul>
+            </div>
+          </div>
+
+          <!-- Tab: Custom Sign Trainer -->
+          <div class="tab-content" id="tab-trainer">
+            <form id="training-form" class="trainer-form" onsubmit="return false;">
+              <p class="trainer-instructions">Type a label for your custom sign, position your hand in the webcam view, and press 'RECORD' to capture. The app will log landmarks for 3 seconds to build the reference model.</p>
+              
+              <div class="control-group">
+                <label for="custom-sign-name">SIGN NAME / LABEL</label>
+                <input type="text" id="custom-sign-name" placeholder="e.g., How are you" maxlength="30" class="cyber-input" required autocomplete="off">
+              </div>
+
+              <div class="trainer-actions">
+                <button type="submit" class="cyber-button primary" id="start-training-btn">RECORD SIGN</button>
+              </div>
+            </form>
+          </div>
+        </section>
+
+      </div>
+    </div>
+
+    <!-- Live Event Log Console -->
+    <section class="dashboard-card terminal-card">
+      <div class="card-header">
+        <div class="header-indicator">
+          <span class="terminal-prompt">&gt;_</span>
+          <h3>AURA CONSOLE LOG</h3>
+        </div>
+        <button class="cyber-button text-btn" id="clear-console-btn">CLEAR</button>
+      </div>
+      <div class="terminal-body" id="console-body">
+        <div class="console-line"><span class="timestamp">[16:17:27]</span> <span class="system-tag">[SYS]</span> AURA Core Initialized. System stands ready.</div>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- Main JavaScript File -->
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
