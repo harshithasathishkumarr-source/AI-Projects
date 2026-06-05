@@ -300,22 +300,34 @@ function onHandTrackingResults(results) {
     // Draw skeletal mesh overlay
     drawSkeleton(landmarks);
 
-    // Update Telemetry Panel
-    telemetryHand.textContent = 'DETECTED';
-    telemetryHand.classList.add('text-neon');
+    // Update Telemetry Panel Handedness
     telemetryHandedness.textContent = handedness.toUpperCase();
 
     // 1. Training Mode Execution
     if (isTrainingActive) {
+      telemetryHand.textContent = 'RECORDING...';
+      telemetryHand.className = 'telemetry-val text-neon';
       trainingHandedness = handedness;
       // Capture 3D coordinates relative structure
       trainingRecordedFrames.push(landmarks);
       return;
     }
 
-    // 2. Real-time Sign Recognition (Analyzer Mode)
-    const match = classifier.classify(landmarks, handedness);
+    // 2. Real-time Real Sign Recognition (Analyzer Mode)
+    // Pass 0.75 as the threshold
+    const match = classifier.classify(landmarks, handedness, 0.75);
     const smoothed = classifier.smoothPrediction(match);
+
+    if (match && match.name !== 'None') {
+      telemetryHand.textContent = `MATCH: ${match.name.toUpperCase()} (${match.distance.toFixed(2)})`;
+      telemetryHand.className = 'telemetry-val text-neon';
+    } else if (match && match.closest) {
+      telemetryHand.textContent = `NEAR: ${match.closest.toUpperCase()} (${match.distance.toFixed(2)})`;
+      telemetryHand.className = 'telemetry-val';
+    } else {
+      telemetryHand.textContent = 'DETECTED';
+      telemetryHand.className = 'telemetry-val text-neon';
+    }
 
     if (smoothed) {
       const matchedName = smoothed.name;
@@ -369,7 +381,7 @@ function onHandTrackingResults(results) {
   } else {
     // No hands in frame
     telemetryHand.textContent = 'NONE';
-    telemetryHand.classList.remove('text-neon');
+    telemetryHand.className = 'telemetry-val';
     telemetryHandedness.textContent = '-';
 
     stabilityStreak = Math.max(0, stabilityStreak - 2);

@@ -30,6 +30,17 @@ export class GestureClassifier {
     return vector;
   }
 
+  // Normalize a raw template vector using its own Landmark 9 distance scale
+  static normalizeTemplateVector(vector) {
+    if (!vector || vector.length < 60) return vector;
+    // Landmark 9 (Middle MCP) is at indices 24, 25, 26
+    const x = vector[24];
+    const y = vector[25];
+    const z = vector[26];
+    const scale = Math.sqrt(x * x + y * y + z * z) || 1.0;
+    return vector.map(val => val / scale);
+  }
+
   // Calculate Euclidean distance between two vectors
   static calculateDistance(v1, v2) {
     let sum = 0;
@@ -51,8 +62,11 @@ export class GestureClassifier {
 
   // Add template to memory and localStorage
   addTemplate(name, landmarks, handedness) {
-    const vector = GestureClassifier.normalizeLandmarks(landmarks);
-    if (!vector) return false;
+    const rawVector = GestureClassifier.normalizeLandmarks(landmarks);
+    if (!rawVector) return false;
+    
+    // Normalize template vector specifically
+    const vector = GestureClassifier.normalizeTemplateVector(rawVector);
     
     // Remove duplicate name if exists to overwrite
     this.templates = this.templates.filter(t => t.name.toLowerCase() !== name.toLowerCase());
@@ -70,7 +84,10 @@ export class GestureClassifier {
 
   // Clear all custom templates and reload defaults
   resetToDefaults(defaultTemplates) {
-    this.templates = [...defaultTemplates];
+    this.templates = defaultTemplates.map(t => ({
+      ...t,
+      vector: GestureClassifier.normalizeTemplateVector(t.vector)
+    }));
     this.saveToLocalStorage();
   }
 
@@ -79,14 +96,25 @@ export class GestureClassifier {
     try {
       const stored = localStorage.getItem('sign_language_templates');
       if (stored) {
-        this.templates = JSON.parse(stored);
+        // Ensure stored templates are also normalized
+        const loaded = JSON.parse(stored);
+        this.templates = loaded.map(t => ({
+          ...t,
+          vector: GestureClassifier.normalizeTemplateVector(t.vector)
+        }));
       } else {
-        this.templates = [...defaultTemplates];
+        this.templates = defaultTemplates.map(t => ({
+          ...t,
+          vector: GestureClassifier.normalizeTemplateVector(t.vector)
+        }));
         this.saveToLocalStorage();
       }
     } catch (e) {
       console.error('Failed to load templates from localStorage, using defaults', e);
-      this.templates = [...defaultTemplates];
+      this.templates = defaultTemplates.map(t => ({
+        ...t,
+        vector: GestureClassifier.normalizeTemplateVector(t.vector)
+      }));
     }
   }
 
@@ -98,8 +126,8 @@ export class GestureClassifier {
     }
   }
 
-  // Classify a single frame
-  classify(landmarks, handedness, maxDistanceThreshold = 0.55) {
+  // Classify a single frame with scale and mirror-agnostic calculations
+  classify(landmarks, handedness, maxDistanceThreshold = 0.75) {
     const vector = GestureClassifier.normalizeLandmarks(landmarks);
     if (!vector || this.templates.length === 0) return null;
 
@@ -107,15 +135,16 @@ export class GestureClassifier {
     let minDistance = Infinity;
 
     for (const template of this.templates) {
-      let tempVector = template.vector;
+      // 1. Calculate distance against the original vector
+      const distNormal = GestureClassifier.calculateDistance(vector, template.vector);
       
-      // If handedness differs, apply mirroring along X axis to allow matching
-      if (template.handedness && handedness && template.handedness !== handedness) {
-        tempVector = GestureClassifier.mirrorVectorX(template.vector);
-      }
-
-      const dist = GestureClassifier.calculateDistance(vector, tempVector);
-      if (dist < minDistance && dist < maxDistanceThreshold) {
+      // 2. Calculate distance against the mirrored vector (for left/right and palm facing variations)
+      const mirroredVector = GestureClassifier.mirrorVectorX(template.vector);
+      const distMirrored = GestureClassifier.calculateDistance(vector, mirroredVector);
+      
+      const dist = Math.min(distNormal, distMirrored);
+      
+      if (dist < minDistance) {
         minDistance = dist;
         bestMatch = {
           name: template.name,
@@ -125,12 +154,23 @@ export class GestureClassifier {
       }
     }
 
-    return bestMatch;
+    // Return the match if it's below the threshold
+    if (minDistance < maxDistanceThreshold) {
+      return bestMatch;
+    }
+
+    // Return closest template data for debugging/telemetry even if threshold exceeded
+    return {
+      name: 'None',
+      closest: bestMatch ? bestMatch.name : 'Unknown',
+      distance: minDistance,
+      confidence: 0
+    };
   }
 
   // Add prediction to rolling buffer and return the smoothed prediction
   smoothPrediction(match) {
-    const label = match ? match.name : 'Unknown';
+    const label = (match && match.name !== 'None') ? match.name : 'Unknown';
     this.history.push(label);
     if (this.history.length > this.bufferSize) {
       this.history.shift();
@@ -156,7 +196,7 @@ export class GestureClassifier {
       if (match && match.name === mostFrequent) {
         return { name: mostFrequent, confidence: match.confidence };
       }
-      return { name: mostFrequent, confidence: 75 }; // Fallback confidence
+      return { name: mostFrequent, confidence: 70 }; // Fallback confidence
     }
 
     return null;
