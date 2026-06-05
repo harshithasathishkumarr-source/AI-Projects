@@ -946,3 +946,73 @@ body {
   from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: translateY(0); }
 }
+
+/* Sign Guide Tab Styles */
+.guide-intro {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  line-height: 1.4;
+  margin-bottom: 0.75rem;
+}
+
+.guide-list-container {
+  max-height: 180px;
+  overflow-y: auto;
+  border: 1px solid rgba(255, 255, 255, 0.03);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.2);
+  padding: 0.25rem 0;
+}
+
+.guide-grid {
+  display: flex;
+  flex-direction: column;
+}
+
+.guide-item {
+  display: grid;
+  grid-template-columns: 1.1fr 0.3fr 1.2fr;
+  align-items: center;
+  padding: 0.55rem 0.8rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  transition: var(--transition-fast);
+}
+
+.guide-item:last-child {
+  border-bottom: none;
+}
+
+.guide-item:hover {
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.guide-gesture {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.gesture-emoji {
+  font-size: 1rem;
+}
+
+.guide-arrow {
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.guide-phrase {
+  color: var(--neon-cyan);
+  text-shadow: 0 0 8px rgba(0, 242, 254, 0.25);
+  font-weight: 700;
+}
+
+.text-neon {
+  color: var(--neon-cyan);
+  text-shadow: 0 0 8px rgba(0, 242, 254, 0.3);
+}
+

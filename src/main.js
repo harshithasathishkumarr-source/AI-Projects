@@ -189,7 +189,12 @@ function speakText(text) {
 function updateLibraryUI() {
   libraryList.innerHTML = '';
   
-  const systemSigns = ["Hello", "Thank You", "Yes", "No", "Victory", "I Love You"];
+  const systemSigns = [
+    "Hello", "Thank You", "Yes", "No", 
+    "How are you?", "I am fine", 
+    "Nice to meet you", "I Love You", 
+    "Goodbye", "Help", "Victory"
+  ];
   const totalCount = systemSigns.length + classifier.templates.length;
   libraryCountText.textContent = `${totalCount} SIGNS REGISTERED`;
 

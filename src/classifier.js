@@ -135,7 +135,7 @@ export class GestureClassifier {
     const dWrist = (i) => GestureClassifier.getDistance3D(p[i], p[0]);
 
     // Check if fingers are extended relative to their MCP joint distance from wrist
-    // If tip distance from wrist is > 1.3 * MCP distance from wrist, it's extended
+    // If tip distance from wrist is > 1.35 * MCP distance from wrist, it's extended
     const isIndexOpen = dWrist(8) > 1.35 * dWrist(5);
     const isMiddleOpen = dWrist(12) > 1.35 * dWrist(9);
     const isRingOpen = dWrist(16) > 1.35 * dWrist(13);
@@ -147,37 +147,68 @@ export class GestureClassifier {
 
     const distIndexMiddle = distNorm(8, 12);
     const distIndexPinky = distNorm(8, 20);
+    const distThumbIndex = distNorm(4, 8); // Thumb tip to Index tip (for OK sign check)
 
-    // Rule 1: Yes (Fist)
-    // All fingers curled tight
-    if (!isIndexOpen && !isMiddleOpen && !isRingOpen && !isPinkyOpen) {
+    // 1. Yes (✊ Fist)
+    // All fingers and thumb curled tight
+    if (!isIndexOpen && !isMiddleOpen && !isRingOpen && !isPinkyOpen && !isThumbOpen) {
       return { name: 'Yes', confidence: 98, distance: 0.05 };
     }
 
-    // Rule 2: Victory (Peace sign)
-    // Index & Middle open and spread; Ring & Pinky closed
-    if (isIndexOpen && isMiddleOpen && !isRingOpen && !isPinkyOpen && distIndexMiddle > 0.35) {
-      return { name: 'Victory', confidence: 98, distance: 0.05 };
+    // 2. How are you? (👍 Thumbs Up)
+    // Only thumb extended, all other fingers closed
+    if (!isIndexOpen && !isMiddleOpen && !isRingOpen && !isPinkyOpen && isThumbOpen) {
+      return { name: 'How are you?', confidence: 98, distance: 0.05 };
     }
 
-    // Rule 3: No
-    // Index & Middle open but close together; Ring & Pinky closed
-    if (isIndexOpen && isMiddleOpen && !isRingOpen && !isPinkyOpen && distIndexMiddle <= 0.35) {
+    // 3. Goodbye (🤙 Shaka Sign)
+    // Only thumb and pinky extended, middle fingers closed
+    if (!isIndexOpen && !isMiddleOpen && !isRingOpen && isPinkyOpen && isThumbOpen) {
+      return { name: 'Goodbye', confidence: 98, distance: 0.05 };
+    }
+
+    // 4. Help (☝️ L-Shape / Gun Sign)
+    // Only thumb and index extended, others closed
+    if (isIndexOpen && !isMiddleOpen && !isRingOpen && !isPinkyOpen && isThumbOpen) {
+      return { name: 'Help', confidence: 98, distance: 0.05 };
+    }
+
+    // 5. I Love You (🤟 ASL ILY Sign)
+    // Thumb, Index, Pinky extended, middle/ring closed
+    if (isIndexOpen && !isMiddleOpen && !isRingOpen && isPinkyOpen && isThumbOpen) {
+      return { name: 'I Love You', confidence: 98, distance: 0.05 };
+    }
+
+    // 6. Nice to meet you (🤘 Horns Sign / Rock on)
+    // Index & Pinky extended, thumb closed, middle/ring closed
+    if (isIndexOpen && !isMiddleOpen && !isRingOpen && isPinkyOpen && !isThumbOpen) {
+      return { name: 'Nice to meet you', confidence: 98, distance: 0.05 };
+    }
+
+    // 7. No (✌️ Squeezed Index & Middle)
+    // Index & Middle open but close together, ring/pinky closed
+    if (isIndexOpen && isMiddleOpen && !isRingOpen && !isPinkyOpen && distIndexMiddle <= 0.32) {
       return { name: 'No', confidence: 95, distance: 0.08 };
     }
 
-    // Rule 4: I Love You (ILY / Horns sign)
-    // Index & Pinky open; Middle & Ring closed
-    if (isIndexOpen && !isMiddleOpen && !isRingOpen && isPinkyOpen) {
-      return { name: 'I Love You', confidence: 96, distance: 0.06 };
+    // 8. Victory (✌️ Peace Sign - spread)
+    // Index & Middle open and spread apart, ring/pinky closed
+    if (isIndexOpen && isMiddleOpen && !isRingOpen && !isPinkyOpen && distIndexMiddle > 0.32) {
+      return { name: 'Victory', confidence: 95, distance: 0.08 };
     }
 
-    // Rule 5: Hello (Open Hand, fingers spread apart)
+    // 9. I am fine (👌 OK Sign)
+    // Thumb and Index tip touching, other three fingers extended
+    if (!isIndexOpen && isMiddleOpen && isRingOpen && isPinkyOpen && distThumbIndex < 0.25) {
+      return { name: 'I am fine', confidence: 96, distance: 0.06 };
+    }
+
+    // 10. Hello (🖐️ Open Hand, fingers spread apart)
     if (isIndexOpen && isMiddleOpen && isRingOpen && isPinkyOpen && distIndexPinky > 1.1) {
       return { name: 'Hello', confidence: 98, distance: 0.05 };
     }
 
-    // Rule 6: Thank You (Flat Hand, fingers close together)
+    // 11. Thank You (✋ Flat Hand, fingers close together flat)
     if (isIndexOpen && isMiddleOpen && isRingOpen && isPinkyOpen && distIndexPinky <= 1.1) {
       return { name: 'Thank You', confidence: 95, distance: 0.08 };
     }
