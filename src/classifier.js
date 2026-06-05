@@ -123,6 +123,16 @@ export class GestureClassifier {
     }
   }
 
+  // Helper to calculate the straightness ratio of a finger (straight distance / sum of joints)
+  static getFingerRatio(p, mcp, pip, dip, tip) {
+    const d1 = GestureClassifier.getDistance3D(p[mcp], p[pip]);
+    const d2 = GestureClassifier.getDistance3D(p[pip], p[dip]);
+    const d3 = GestureClassifier.getDistance3D(p[dip], p[tip]);
+    const segmentSum = d1 + d2 + d3;
+    const straightDist = GestureClassifier.getDistance3D(p[mcp], p[tip]);
+    return segmentSum > 0 ? (straightDist / segmentSum) : 0;
+  }
+
   // Real-time geometric rule-based classifier (extremely robust & invariant to hand shape/camera)
   classifyRules(landmarks) {
     if (!landmarks || landmarks.length < 21) return null;
@@ -132,18 +142,29 @@ export class GestureClassifier {
 
     // Distance normalized by wrist-to-middle-MCP scale
     const distNorm = (i, j) => GestureClassifier.getDistance3D(p[i], p[j]) / scale;
-    const dWrist = (i) => GestureClassifier.getDistance3D(p[i], p[0]);
 
-    // Check if fingers are extended relative to their MCP joint distance from wrist
-    // If tip distance from wrist is > 1.35 * MCP distance from wrist, it's extended
-    const isIndexOpen = dWrist(8) > 1.35 * dWrist(5);
-    const isMiddleOpen = dWrist(12) > 1.35 * dWrist(9);
-    const isRingOpen = dWrist(16) > 1.35 * dWrist(13);
-    const isPinkyOpen = dWrist(20) > 1.35 * dWrist(17);
+    // Check finger straightness ratios (MCP -> PIP -> DIP -> TIP)
+    // Straight finger ratio is close to 1.0 (> 0.82), curled is low (< 0.65)
+    const ratioIndex = GestureClassifier.getFingerRatio(p, 5, 6, 7, 8);
+    const ratioMiddle = GestureClassifier.getFingerRatio(p, 9, 10, 11, 12);
+    const ratioRing = GestureClassifier.getFingerRatio(p, 13, 14, 15, 16);
+    const ratioPinky = GestureClassifier.getFingerRatio(p, 17, 18, 19, 20);
 
-    // Thumb check: distance from tip (4) to Index MCP (5)
-    // Extended thumb is far from index MCP, tucked thumb is close
-    const isThumbOpen = distNorm(4, 5) > 0.52;
+    const isIndexOpen = ratioIndex > 0.82;
+    const isMiddleOpen = ratioMiddle > 0.82;
+    const isRingOpen = ratioRing > 0.82;
+    const isPinkyOpen = ratioPinky > 0.82;
+
+    // Thumb check: ratio of joints (2 -> 3 -> 4) AND distance to Index MCP (5)
+    // Tucked thumb is close to index MCP, extended thumb is far
+    const d1Thumb = GestureClassifier.getDistance3D(p[2], p[3]);
+    const d2Thumb = GestureClassifier.getDistance3D(p[3], p[4]);
+    const segSumThumb = d1Thumb + d2Thumb;
+    const straightThumb = GestureClassifier.getDistance3D(p[2], p[4]);
+    const ratioThumb = segSumThumb > 0 ? (straightThumb / segSumThumb) : 0;
+    
+    // Thumb is open if it is straight AND extended outward from index MCP (5)
+    const isThumbOpen = ratioThumb > 0.85 && distNorm(4, 5) > 0.50;
 
     const distIndexMiddle = distNorm(8, 12);
     const distIndexPinky = distNorm(8, 20);
@@ -152,65 +173,66 @@ export class GestureClassifier {
     // 1. Yes (✊ Fist)
     // All fingers and thumb curled tight
     if (!isIndexOpen && !isMiddleOpen && !isRingOpen && !isPinkyOpen && !isThumbOpen) {
-      return { name: 'Yes', confidence: 98, distance: 0.05 };
+      return { name: 'Yes', confidence: 99, distance: 0.02 };
     }
 
     // 2. How are you? (👍 Thumbs Up)
     // Only thumb extended, all other fingers closed
     if (!isIndexOpen && !isMiddleOpen && !isRingOpen && !isPinkyOpen && isThumbOpen) {
-      return { name: 'How are you?', confidence: 98, distance: 0.05 };
+      return { name: 'How are you?', confidence: 99, distance: 0.02 };
     }
 
     // 3. Goodbye (🤙 Shaka Sign)
     // Only thumb and pinky extended, middle fingers closed
     if (!isIndexOpen && !isMiddleOpen && !isRingOpen && isPinkyOpen && isThumbOpen) {
-      return { name: 'Goodbye', confidence: 98, distance: 0.05 };
+      return { name: 'Goodbye', confidence: 98, distance: 0.03 };
     }
 
     // 4. Help (☝️ L-Shape / Gun Sign)
     // Only thumb and index extended, others closed
     if (isIndexOpen && !isMiddleOpen && !isRingOpen && !isPinkyOpen && isThumbOpen) {
-      return { name: 'Help', confidence: 98, distance: 0.05 };
+      return { name: 'Help', confidence: 98, distance: 0.03 };
     }
 
     // 5. I Love You (🤟 ASL ILY Sign)
     // Thumb, Index, Pinky extended, middle/ring closed
     if (isIndexOpen && !isMiddleOpen && !isRingOpen && isPinkyOpen && isThumbOpen) {
-      return { name: 'I Love You', confidence: 98, distance: 0.05 };
+      return { name: 'I Love You', confidence: 99, distance: 0.02 };
     }
 
     // 6. Nice to meet you (🤘 Horns Sign / Rock on)
     // Index & Pinky extended, thumb closed, middle/ring closed
     if (isIndexOpen && !isMiddleOpen && !isRingOpen && isPinkyOpen && !isThumbOpen) {
-      return { name: 'Nice to meet you', confidence: 98, distance: 0.05 };
+      return { name: 'Nice to meet you', confidence: 98, distance: 0.03 };
     }
 
     // 7. No (✌️ Squeezed Index & Middle)
     // Index & Middle open but close together, ring/pinky closed
-    if (isIndexOpen && isMiddleOpen && !isRingOpen && !isPinkyOpen && distIndexMiddle <= 0.32) {
-      return { name: 'No', confidence: 95, distance: 0.08 };
+    if (isIndexOpen && isMiddleOpen && !isRingOpen && !isPinkyOpen && distIndexMiddle <= 0.30) {
+      return { name: 'No', confidence: 96, distance: 0.05 };
     }
 
     // 8. Victory (✌️ Peace Sign - spread)
     // Index & Middle open and spread apart, ring/pinky closed
-    if (isIndexOpen && isMiddleOpen && !isRingOpen && !isPinkyOpen && distIndexMiddle > 0.32) {
-      return { name: 'Victory', confidence: 95, distance: 0.08 };
+    if (isIndexOpen && isMiddleOpen && !isRingOpen && !isPinkyOpen && distIndexMiddle > 0.30) {
+      return { name: 'Victory', confidence: 96, distance: 0.05 };
     }
 
     // 9. I am fine (👌 OK Sign)
     // Thumb and Index tip touching, other three fingers extended
-    if (!isIndexOpen && isMiddleOpen && isRingOpen && isPinkyOpen && distThumbIndex < 0.25) {
-      return { name: 'I am fine', confidence: 96, distance: 0.06 };
+    // Since index tip is touching thumb, it is bent (ratio index drops below 0.80)
+    if (ratioIndex <= 0.80 && isMiddleOpen && isRingOpen && isPinkyOpen && distThumbIndex < 0.22) {
+      return { name: 'I am fine', confidence: 97, distance: 0.04 };
     }
 
     // 10. Hello (🖐️ Open Hand, fingers spread apart)
-    if (isIndexOpen && isMiddleOpen && isRingOpen && isPinkyOpen && distIndexPinky > 1.1) {
-      return { name: 'Hello', confidence: 98, distance: 0.05 };
+    if (isThumbOpen && isIndexOpen && isMiddleOpen && isRingOpen && isPinkyOpen && distIndexPinky > 1.05) {
+      return { name: 'Hello', confidence: 99, distance: 0.02 };
     }
 
     // 11. Thank You (✋ Flat Hand, fingers close together flat)
-    if (isIndexOpen && isMiddleOpen && isRingOpen && isPinkyOpen && distIndexPinky <= 1.1) {
-      return { name: 'Thank You', confidence: 95, distance: 0.08 };
+    if (isIndexOpen && isMiddleOpen && isRingOpen && isPinkyOpen && distIndexPinky <= 1.05) {
+      return { name: 'Thank You', confidence: 96, distance: 0.05 };
     }
 
     return null;
