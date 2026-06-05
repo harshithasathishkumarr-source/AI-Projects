@@ -188,19 +188,33 @@ function speakText(text) {
 // --- Load Sign Library UI ---
 function updateLibraryUI() {
   libraryList.innerHTML = '';
-  libraryCountText.textContent = `${classifier.templates.length} SIGNS REGISTERED`;
+  
+  const systemSigns = ["Hello", "Thank You", "Yes", "No", "Victory", "I Love You"];
+  const totalCount = systemSigns.length + classifier.templates.length;
+  libraryCountText.textContent = `${totalCount} SIGNS REGISTERED`;
 
+  // Render system default rule-based signs
+  systemSigns.forEach(name => {
+    const li = document.createElement('li');
+    li.className = 'library-item';
+    li.innerHTML = `
+      <div class="item-left">
+        <span class="item-badge sys">SYS</span>
+        <span class="item-name">${name}</span>
+      </div>
+      <span class="telemetry-label" style="font-size:0.6rem; color:var(--text-muted)">ACTIVE (RULE)</span>
+    `;
+    libraryList.appendChild(li);
+  });
+
+  // Render custom signs
   classifier.templates.forEach(template => {
     const li = document.createElement('li');
     li.className = 'library-item';
 
-    const isSystem = defaultTemplates.some(t => t.name === template.name);
-    const badgeClass = isSystem ? 'sys' : 'custom';
-    const badgeText = isSystem ? 'SYS' : 'USR';
-
     li.innerHTML = `
       <div class="item-left">
-        <span class="item-badge ${badgeClass}">${badgeText}</span>
+        <span class="item-badge custom">USR</span>
         <span class="item-name">${template.name}</span>
       </div>
       <button class="cyber-button danger small delete-sign-btn" data-name="${template.name}">DELETE</button>
@@ -210,7 +224,7 @@ function updateLibraryUI() {
     li.querySelector('.delete-sign-btn').addEventListener('click', (e) => {
       const name = e.target.getAttribute('data-name');
       classifier.removeTemplate(name);
-      logToConsole(`Removed sign from library: ${name}`, 'warn');
+      logToConsole(`Removed custom sign from library: ${name}`, 'warn');
       updateLibraryUI();
     });
 
@@ -280,93 +294,116 @@ function drawSkeleton(landmarks) {
 
 // --- Main MediaPipe Hand Tracking Results Callback ---
 function onHandTrackingResults(results) {
-  // Clear Canvas
-  canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+  try {
+    // Clear Canvas
+    canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
 
-  // Calculate Frame Rate
-  const now = performance.now();
-  fpsCount++;
-  if (now - lastFrameTime >= 1000) {
-    fpsBadge.textContent = `${fpsCount} FPS`;
-    fpsCount = 0;
-    lastFrameTime = now;
-  }
-
-  // Handle Detections
-  if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
-    const landmarks = results.multiHandLandmarks[0];
-    const handedness = results.multiHandedness[0].label; // "Left" or "Right"
-    
-    // Draw skeletal mesh overlay
-    drawSkeleton(landmarks);
-
-    // Update Telemetry Panel Handedness
-    telemetryHandedness.textContent = handedness.toUpperCase();
-
-    // 1. Training Mode Execution
-    if (isTrainingActive) {
-      telemetryHand.textContent = 'RECORDING...';
-      telemetryHand.className = 'telemetry-val text-neon';
-      trainingHandedness = handedness;
-      // Capture 3D coordinates relative structure
-      trainingRecordedFrames.push(landmarks);
-      return;
+    // Calculate Frame Rate
+    const now = performance.now();
+    fpsCount++;
+    if (now - lastFrameTime >= 1000) {
+      fpsBadge.textContent = `${fpsCount} FPS`;
+      fpsCount = 0;
+      lastFrameTime = now;
     }
 
-    // 2. Real-time Real Sign Recognition (Analyzer Mode)
-    // Pass 0.75 as the threshold
-    const match = classifier.classify(landmarks, handedness, 0.75);
-    const smoothed = classifier.smoothPrediction(match);
-
-    if (match && match.name !== 'None') {
-      telemetryHand.textContent = `MATCH: ${match.name.toUpperCase()} (${match.distance.toFixed(2)})`;
-      telemetryHand.className = 'telemetry-val text-neon';
-    } else if (match && match.closest) {
-      telemetryHand.textContent = `NEAR: ${match.closest.toUpperCase()} (${match.distance.toFixed(2)})`;
-      telemetryHand.className = 'telemetry-val';
-    } else {
-      telemetryHand.textContent = 'DETECTED';
-      telemetryHand.className = 'telemetry-val text-neon';
-    }
-
-    if (smoothed) {
-      const matchedName = smoothed.name;
-      detectedSignText.textContent = matchedName.toUpperCase();
-      detectedSignText.style.color = 'var(--neon-cyan)';
-      detectedSignText.style.textShadow = '0 0 15px rgba(0, 242, 254, 0.4)';
-
-      // Clear any pending clear timeouts since we are tracking
-      if (textResetTimeout) {
-        clearTimeout(textResetTimeout);
-        textResetTimeout = null;
-      }
-
-      // Stability Streak Logic
-      if (matchedName === currentCandidateSign) {
-        stabilityStreak = Math.min(stabilityThreshold, stabilityStreak + 1);
-      } else {
-        currentCandidateSign = matchedName;
-        stabilityStreak = 0;
-      }
-
-      // Update progress HUD gauge
-      const percent = Math.round((stabilityStreak / stabilityThreshold) * 100);
-      stabilityBar.style.width = `${percent}%`;
-      stabilityPercentage.textContent = `${percent}%`;
-
-      // Trigger Text-to-Speech once threshold reached
-      if (stabilityStreak >= stabilityThreshold && matchedName !== lastSpokenSign) {
-        speakText(matchedName);
-        lastSpokenSign = matchedName;
-      }
-    } else {
-      // Unstable recognition
-      stabilityStreak = Math.max(0, stabilityStreak - 1);
-      const percent = Math.round((stabilityStreak / stabilityThreshold) * 100);
-      stabilityBar.style.width = `${percent}%`;
-      stabilityPercentage.textContent = `${percent}%`;
+    // Handle Detections
+    if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+      const landmarks = results.multiHandLandmarks[0];
+      const handedness = results.multiHandedness[0].label; // "Left" or "Right"
       
-      // If we don't recognize anything, don't clear instantly (avoid flickering UI)
+      // Draw skeletal mesh overlay
+      drawSkeleton(landmarks);
+
+      // Update Telemetry Panel Handedness
+      telemetryHandedness.textContent = handedness.toUpperCase();
+
+      // 1. Training Mode Execution
+      if (isTrainingActive) {
+        telemetryHand.textContent = 'RECORDING...';
+        telemetryHand.className = 'telemetry-val text-neon';
+        trainingHandedness = handedness;
+        // Deep clone landmarks to prevent reference mutation by MediaPipe loop
+        trainingRecordedFrames.push(JSON.parse(JSON.stringify(landmarks)));
+        return;
+      }
+
+      // 2. Real-time Real Sign Recognition (Analyzer Mode)
+      // Pass 0.75 as the threshold
+      const match = classifier.classify(landmarks, handedness, 0.75);
+      const smoothed = classifier.smoothPrediction(match);
+
+      if (match && match.name !== 'None') {
+        telemetryHand.textContent = `MATCH: ${match.name.toUpperCase()} (${match.distance.toFixed(2)})`;
+        telemetryHand.className = 'telemetry-val text-neon';
+      } else if (match && match.closest) {
+        telemetryHand.textContent = `NEAR: ${match.closest.toUpperCase()} (${match.distance.toFixed(2)})`;
+        telemetryHand.className = 'telemetry-val';
+      } else {
+        telemetryHand.textContent = 'DETECTED';
+        telemetryHand.className = 'telemetry-val text-neon';
+      }
+
+      if (smoothed) {
+        const matchedName = smoothed.name;
+        detectedSignText.textContent = matchedName.toUpperCase();
+        detectedSignText.style.color = 'var(--neon-cyan)';
+        detectedSignText.style.textShadow = '0 0 15px rgba(0, 242, 254, 0.4)';
+
+        // Clear any pending clear timeouts since we are tracking
+        if (textResetTimeout) {
+          clearTimeout(textResetTimeout);
+          textResetTimeout = null;
+        }
+
+        // Stability Streak Logic
+        if (matchedName === currentCandidateSign) {
+          stabilityStreak = Math.min(stabilityThreshold, stabilityStreak + 1);
+        } else {
+          currentCandidateSign = matchedName;
+          stabilityStreak = 0;
+        }
+
+        // Update progress HUD gauge
+        const percent = Math.round((stabilityStreak / stabilityThreshold) * 100);
+        stabilityBar.style.width = `${percent}%`;
+        stabilityPercentage.textContent = `${percent}%`;
+
+        // Trigger Text-to-Speech once threshold reached
+        if (stabilityStreak >= stabilityThreshold && matchedName !== lastSpokenSign) {
+          speakText(matchedName);
+          lastSpokenSign = matchedName;
+        }
+      } else {
+        // Unstable recognition
+        stabilityStreak = Math.max(0, stabilityStreak - 1);
+        const percent = Math.round((stabilityStreak / stabilityThreshold) * 100);
+        stabilityBar.style.width = `${percent}%`;
+        stabilityPercentage.textContent = `${percent}%`;
+        
+        // If we don't recognize anything, don't clear instantly (avoid flickering UI)
+        if (!textResetTimeout && detectedSignText.textContent !== 'WAITING...') {
+          textResetTimeout = setTimeout(() => {
+            detectedSignText.textContent = 'WAITING...';
+            detectedSignText.style.color = 'var(--text-muted)';
+            detectedSignText.style.textShadow = 'none';
+            currentCandidateSign = '';
+            lastSpokenSign = '';
+          }, 1200);
+        }
+      }
+
+    } else {
+      // No hands in frame
+      telemetryHand.textContent = 'NONE';
+      telemetryHand.className = 'telemetry-val';
+      telemetryHandedness.textContent = '-';
+
+      stabilityStreak = Math.max(0, stabilityStreak - 2);
+      const percent = Math.round((stabilityStreak / stabilityThreshold) * 100);
+      stabilityBar.style.width = `${percent}%`;
+      stabilityPercentage.textContent = `${percent}%`;
+
       if (!textResetTimeout && detectedSignText.textContent !== 'WAITING...') {
         textResetTimeout = setTimeout(() => {
           detectedSignText.textContent = 'WAITING...';
@@ -374,30 +411,12 @@ function onHandTrackingResults(results) {
           detectedSignText.style.textShadow = 'none';
           currentCandidateSign = '';
           lastSpokenSign = '';
-        }, 1200);
+        }, 1000);
       }
     }
-
-  } else {
-    // No hands in frame
-    telemetryHand.textContent = 'NONE';
-    telemetryHand.className = 'telemetry-val';
-    telemetryHandedness.textContent = '-';
-
-    stabilityStreak = Math.max(0, stabilityStreak - 2);
-    const percent = Math.round((stabilityStreak / stabilityThreshold) * 100);
-    stabilityBar.style.width = `${percent}%`;
-    stabilityPercentage.textContent = `${percent}%`;
-
-    if (!textResetTimeout && detectedSignText.textContent !== 'WAITING...') {
-      textResetTimeout = setTimeout(() => {
-        detectedSignText.textContent = 'WAITING...';
-        detectedSignText.style.color = 'var(--text-muted)';
-        detectedSignText.style.textShadow = 'none';
-        currentCandidateSign = '';
-        lastSpokenSign = '';
-      }, 1000);
-    }
+  } catch (error) {
+    console.error("Error in hand tracking logic:", error);
+    logToConsole(`Logic Error: ${error.message}`, 'warn');
   }
 }
 
